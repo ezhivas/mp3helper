@@ -1,16 +1,16 @@
 {
-  "name": "audio-helper",
+  "name": "mp3helper",
   "version": "1.0.0",
   "description": "Node.js utility to read and update ID3 tags in MP3 files",
   "main": "index.js",
   "type": "module",
+  "bin": {
+    "mp3helper": "examples/mp3helper.js"
+  },
   "scripts": {
     "start": "node cli.js",
-    "read": "node examples/read-tags.js",
-    "update": "node examples/update-tags.js",
-    "batch": "node examples/batch-process.js",
-    "import-csv": "node examples/import-from-csv.js",
-    "cli": "node cli.js"
+    "mp3helper": "node examples/mp3helper.js",
+    "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [
     "id3",
