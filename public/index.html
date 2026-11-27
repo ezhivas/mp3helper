@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MP3 ID3 Editor</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="app">
+      <section class="card hero">
+        <p class="eyebrow">Local ID3 editor</p>
+        <h1>MP3 ID3 tags</h1>
+        <p class="description">
+          Open a local music folder, edit a track, and save tags and filename directly on this computer.
+        </p>
+      </section>
+
+      <section class="card">
+        <div class="picker-row">
+          <label class="file-picker" for="mp3File">
+            <span>Select MP3 file</span>
+            <input id="mp3File" type="file" accept=".mp3,.flac,audio/mpeg,audio/flac" />
+          </label>
+          <button id="openSourceBtn" class="ghost" type="button">Open source file</button>
+        </div>
+        <p id="fileName" class="muted">No file selected</p>
+        <p class="muted tiny">
+          The folder library uses server-side file access. Browser file selection remains available as a fallback.
+        </p>
+      </section>
+
+      <section class="card">
+        <h2>Local music folder</h2>
+        <p class="muted">The server reads and updates files directly on this computer.</p>
+        <div class="picker-row library-picker">
+          <label class="library-path-label" for="libraryPath">Folder path
+            <input id="libraryPath" type="text" placeholder="/Users/you/Music" autocomplete="off" />
+          </label>
+          <button id="chooseLibraryBtn" class="ghost" type="button">Choose folder…</button>
+          <button id="loadLibraryBtn" type="button">Open folder</button>
+        </div>
+        <p id="libraryRoot" class="muted tiny">No folder opened</p>
+        <div id="libraryFiles" class="library-files" aria-live="polite"></div>
+      </section>
+
+      <section class="card">
+        <div class="section-heading">
+          <h2>Tags</h2>
+          <div class="tag-tools">
+            <button id="lookupMetadataBtn" class="ghost" type="button">Search metadata</button>
+            <button id="analyzeAudioBtn" class="ghost" type="button" disabled>Detect BPM &amp; key</button>
+            <button id="saveTagsTopBtn" class="ghost" type="button" disabled>Save file on this computer</button>
+          </div>
+        </div>
+        <form id="tagForm" class="tag-grid" autocomplete="off">
+          <label>title<input name="title" /></label>
+          <label>artist<input name="artist" /></label>
+          <label>album<input name="album" /></label>
+          <label>performerInfo<input name="performerInfo" /></label>
+          <label>label<input name="label" /></label>
+          <label>year<input name="year" /></label>
+          <label>bpm<input name="bpm" /></label>
+          <label>key<input name="key" placeholder="e.g. 8B" /></label>
+          <label
+            >genre
+            <select id="genreSelect" name="genre">
+              <option value="Deep House">Deep House</option>
+              <option value="Tech House">Tech House</option>
+              <option value="Melodic House/Techno">Melodic House/Techno</option>
+                <option value="Minimal/Deep Tech">Minimal/Deep Tech</option>
+                <option value="Progressive House">Progressive House</option>
+                <option value="House">House</option>
+              <option value="Techno">Techno</option>
+              <option value="Indie Dance">Indie Dance</option>
+              <option value="Organic House">Organic House</option>
+              <option value="Bass House">Bass House</option>
+              <option value="Nu Disco / Disco">Nu Disco / Disco</option>
+              <option value="Electronica">Electronica</option>
+              <option value="__other__">Other</option>
+            </select>
+          </label>
+          <label id="genreCustomWrap" class="hidden"
+            >genre (custom)<input id="genreCustomInput" name="genreCustom" />
+          </label>
+          <label>trackNumber<input name="trackNumber" /></label>
+          <label>composer<input name="composer" /></label>
+          <label class="full-width">comment<textarea name="comment" rows="3"></textarea></label>
+        </form>
+      </section>
+
+      <section class="card actions">
+        <input id="bulkFilesInput" type="file" accept=".mp3,.flac,audio/mpeg,audio/flac" multiple hidden />
+        <button id="bulkFillBtn" type="button">Run bulk fill for all selected files and save to source</button>
+        <button id="openSourceSaveBtn" class="ghost" type="button">Open source file</button>
+        <button id="saveBtn" type="button" disabled>Save and download audio</button>
+        <p id="status" class="status muted">Choose a file to begin</p>
+      </section>
+    </main>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

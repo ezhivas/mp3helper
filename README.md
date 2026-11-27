@@ -9,6 +9,9 @@ A Node.js utility for reading and updating ID3 tags in MP3 files.
 - ✅ Remove ID3 tags
 - ✅ Batch process multiple MP3 files
 - ✅ **Import tags from CSV files**
+- ✅ Detect BPM and musical key in the browser UI
+- ✅ Detect musical key with Essentia.js KeyExtractor (EDMA profile)
+- ✅ Save BPM and key to MP3/FLAC tags
 - ✅ Format and display tags
 - ✅ Support for ID3v2.3 and ID3v2.4
 
@@ -20,6 +23,16 @@ npm install
 ```
 
 ## Quick Start
+
+### Detect BPM and Key in the Web UI
+
+Run `npm run ui`, open the local address printed in the terminal, and select an MP3 or FLAC file. Choose **Detect BPM & key** to analyze it locally in the browser; review the estimated values and save them with the other tags. DSP calculations run in a Web Worker; up to six 15-second sections spread across longer tracks are analyzed. Unclear BPM/key estimates may be omitted rather than presented as certain. Detection remains an estimate and works best with clear, rhythmically stable tracks.
+
+### Edit Files in a Local Music Folder
+
+In the UI, choose **Choose folder…** to open the macOS folder picker, or enter a full path (for example, `/Users/you/Music`) and choose **Open folder**. Select a track from the folder list; reading, tag updates, and optional key/BPM filename renaming are performed directly by the local Node.js server. Audio is sent to the browser only when you request BPM/key analysis.
+
+Key detection uses Essentia.js KeyExtractor with the EDMA profile; BPM detection uses the local onset/autocorrelation implementation. Essentia.js is licensed under AGPL-3.0; review its license obligations before distributing the application.
 
 ### Read Tags from an MP3 File
 
@@ -52,22 +65,22 @@ The CSV file should have columns: `filename`, `title`, `artist`, `album`, `genre
 ### Import the Module
 
 ```javascript
-import MP3TagManager from './index.js';
+import MP3TagManager from "./index.js";
 
 // Read tags
-const tags = await MP3TagManager.readTags('./song.mp3');
+const tags = await MP3TagManager.readTags("./song.mp3");
 console.log(tags);
 
 // Update tags
-await MP3TagManager.updateTags('./song.mp3', {
-  title: 'New Title',
-  artist: 'Artist Name',
-  album: 'Album Name',
-  year: '2024',
+await MP3TagManager.updateTags("./song.mp3", {
+  title: "New Title",
+  artist: "Artist Name",
+  album: "Album Name",
+  year: "2024",
 });
 
 // Remove tags
-await MP3TagManager.removeTags('./song.mp3');
+await MP3TagManager.removeTags("./song.mp3");
 ```
 
 ## Supported ID3 Tags
@@ -79,6 +92,8 @@ The following common ID3 tags are supported:
 - **album** - Album name
 - **albumArtist** - Album artist
 - **year** - Release year
+- **bpm** - Beats per minute
+- **initialKey** - Musical key (ID3 TKEY)
 - **genre** - Music genre
 - **trackNumber** - Track number
 - **composer** - Composer name
@@ -91,13 +106,15 @@ The following common ID3 tags are supported:
 Reads all ID3 tags from an MP3 file.
 
 **Parameters:**
+
 - `filePath` (string): Path to the MP3 file
 
 **Returns:** Promise<object> - Object containing all ID3 tags
 
 **Example:**
+
 ```javascript
-const tags = await MP3TagManager.readTags('./song.mp3');
+const tags = await MP3TagManager.readTags("./song.mp3");
 ```
 
 ### `updateTags(filePath, tags)`
@@ -105,19 +122,21 @@ const tags = await MP3TagManager.readTags('./song.mp3');
 Updates ID3 tags in an MP3 file.
 
 **Parameters:**
+
 - `filePath` (string): Path to the MP3 file
 - `tags` (object): Object containing tags to update
 
 **Returns:** Promise<boolean> - True if successful
 
 **Example:**
+
 ```javascript
-await MP3TagManager.updateTags('./song.mp3', {
-  title: 'Song Title',
-  artist: 'Artist Name',
-  album: 'Album Name',
-  year: '2024',
-  genre: 'Pop',
+await MP3TagManager.updateTags("./song.mp3", {
+  title: "Song Title",
+  artist: "Artist Name",
+  album: "Album Name",
+  year: "2024",
+  genre: "Pop",
 });
 ```
 
@@ -126,13 +145,15 @@ await MP3TagManager.updateTags('./song.mp3', {
 Removes all ID3 tags from an MP3 file.
 
 **Parameters:**
+
 - `filePath` (string): Path to the MP3 file
 
 **Returns:** Promise<boolean> - True if successful
 
 **Example:**
+
 ```javascript
-await MP3TagManager.removeTags('./song.mp3');
+await MP3TagManager.removeTags("./song.mp3");
 ```
 
 ### `formatTags(tags)`
@@ -140,11 +161,13 @@ await MP3TagManager.removeTags('./song.mp3');
 Formats tags object for display (extracts common tags).
 
 **Parameters:**
+
 - `tags` (object): Raw tags object
 
 **Returns:** object - Formatted tags
 
 **Example:**
+
 ```javascript
 const formatted = MP3TagManager.formatTags(tags);
 console.log(formatted);
@@ -155,16 +178,21 @@ console.log(formatted);
 Processes all MP3 files in a directory.
 
 **Parameters:**
+
 - `dirPath` (string): Directory path
 - `callback` (function): Async function to call for each file
 
 **Returns:** Promise<array> - Array of results
 
 **Example:**
+
 ```javascript
-const results = await MP3TagManager.processDirectory('./music', async (filePath) => {
-  return await MP3TagManager.readTags(filePath);
-});
+const results = await MP3TagManager.processDirectory(
+  "./music",
+  async (filePath) => {
+    return await MP3TagManager.readTags(filePath);
+  },
+);
 ```
 
 ### `importFromCSV(csvFilePath, musicDirPath, columnMapping)`
@@ -172,6 +200,7 @@ const results = await MP3TagManager.processDirectory('./music', async (filePath)
 Imports and updates ID3 tags from a CSV file.
 
 **Parameters:**
+
 - `csvFilePath` (string): Path to the CSV file
 - `musicDirPath` (string): Directory containing MP3 files
 - `columnMapping` (object, optional): Custom mapping of CSV columns to ID3 tags
@@ -179,6 +208,7 @@ Imports and updates ID3 tags from a CSV file.
 **Returns:** Promise<array> - Array of results with status for each file
 
 **Default Column Mapping:**
+
 - CSV `title` → ID3 `title`
 - CSV `artist` → ID3 `artist`
 - CSV `album` → ID3 `album`
@@ -189,25 +219,19 @@ Imports and updates ID3 tags from a CSV file.
 - CSV `comment` → ID3 `comment`
 
 **Example:**
+
 ```javascript
 // Using default column mapping
-const results = await MP3TagManager.importFromCSV(
-  './Track.csv',
-  './music'
-);
+const results = await MP3TagManager.importFromCSV("./Track.csv", "./music");
 
 // Using custom column mapping
-const results = await MP3TagManager.importFromCSV(
-  './Track.csv',
-  './music',
-  {
-    'Song Name': 'title',
-    'Artist Name': 'artist',
-    'Album Name': 'album',
-    'Music Genre': 'genre',
-    'Release Year': 'year'
-  }
-);
+const results = await MP3TagManager.importFromCSV("./Track.csv", "./music", {
+  "Song Name": "title",
+  "Artist Name": "artist",
+  "Album Name": "album",
+  "Music Genre": "genre",
+  "Release Year": "year",
+});
 
 console.log(results);
 // [
@@ -268,50 +292,53 @@ This script automatically tags MP3 files based on their filenames (expected form
 ### Update Multiple Files with Custom Logic
 
 ```javascript
-import MP3TagManager from './index.js';
+import MP3TagManager from "./index.js";
 
-const results = await MP3TagManager.processDirectory('./music', async (filePath) => {
-  const tags = await MP3TagManager.readTags(filePath);
-  
-  // Custom logic: capitalize artist name
-  const updatedTags = {
-    ...tags,
-    artist: tags.artist?.toUpperCase(),
-  };
-  
-  await MP3TagManager.updateTags(filePath, updatedTags);
-  return updatedTags;
-});
+const results = await MP3TagManager.processDirectory(
+  "./music",
+  async (filePath) => {
+    const tags = await MP3TagManager.readTags(filePath);
+
+    // Custom logic: capitalize artist name
+    const updatedTags = {
+      ...tags,
+      artist: tags.artist?.toUpperCase(),
+    };
+
+    await MP3TagManager.updateTags(filePath, updatedTags);
+    return updatedTags;
+  },
+);
 ```
 
 ### Import Tags from CSV File
 
 ```javascript
-import MP3TagManager from './index.js';
+import MP3TagManager from "./index.js";
 
 // Import with default column mapping
-const results = await MP3TagManager.importFromCSV('./Track.csv', './music');
+const results = await MP3TagManager.importFromCSV("./Track.csv", "./music");
 
 // Import with custom column mapping
 const customMapping = {
-  'Song Name': 'title',
-  'Song Artist': 'artist',
-  'Album Title': 'album',
-  'Genre': 'genre',
-  'Year Released': 'year'
+  "Song Name": "title",
+  "Song Artist": "artist",
+  "Album Title": "album",
+  Genre: "genre",
+  "Year Released": "year",
 };
 
 const results = await MP3TagManager.importFromCSV(
-  './Track.csv',
-  './music',
-  customMapping
+  "./Track.csv",
+  "./music",
+  customMapping,
 );
 
 // Handle results
-results.forEach(result => {
-  if (result.status === 'success') {
+results.forEach((result) => {
+  if (result.status === "success") {
     console.log(`✅ Updated: ${result.filename}`);
-  } else if (result.status === 'skipped') {
+  } else if (result.status === "skipped") {
     console.log(`⏭️  Skipped: ${result.filename} - ${result.reason}`);
   } else {
     console.error(`❌ Error: ${result.filename} - ${result.error}`);
@@ -323,9 +350,9 @@ results.forEach(result => {
 
 ```javascript
 try {
-  await MP3TagManager.updateTags('./song.mp3', { title: 'New Title' });
+  await MP3TagManager.updateTags("./song.mp3", { title: "New Title" });
 } catch (error) {
-  console.error('Failed to update tags:', error.message);
+  console.error("Failed to update tags:", error.message);
 }
 ```
 
