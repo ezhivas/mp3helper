@@ -1,4 +1,4 @@
-import { analyzeAudioFile } from './audio-analysis.js';
+import { analyzeAudioFile, getQualityAudioSamples } from './audio-analysis.js';
 import { toCamelotKey } from './key-format.js';
 
 const fileInput = document.getElementById('mp3File');
@@ -16,6 +16,12 @@ const lookupMetadataBtn = document.getElementById('lookupMetadataBtn');
 const bulkFillBtn = document.getElementById('bulkFillBtn');
 const bulkFilesInput = document.getElementById('bulkFilesInput');
 const analyzeAudioBtn = document.getElementById('analyzeAudioBtn');
+const analyzeQualityBtn = document.getElementById('analyzeQualityBtn');
+const qualityReportEl = document.getElementById('qualityReport');
+const qualityStatusEl = document.getElementById('qualityStatus');
+const qualitySummaryEl = document.getElementById('qualitySummary');
+const qualityMetricsEl = document.getElementById('qualityMetrics');
+const qualityReasonsEl = document.getElementById('qualityReasons');
 const libraryPathInput = document.getElementById('libraryPath');
 const chooseLibraryBtn = document.getElementById('chooseLibraryBtn');
 const loadLibraryBtn = document.getElementById('loadLibraryBtn');
@@ -448,6 +454,98 @@ async function analyzeLoadedAudio() {
   }
 }
 
+function renderQualityReport(report) {
+  qualityStatusEl.textContent = report.status;
+  qualityStatusEl.dataset.status = report.status;
+  qualitySummaryEl.textContent = report.summary;
+  qualityMetricsEl.replaceChildren();
+  qualityReasonsEl.replaceChildren();
+
+  const bitrate = report.bitrate ? `${Math.round(report.bitrate / 1000)} kbps` : 'Unavailable';
+  const duration = Number.isFinite(report.duration) ? `${report.duration.toFixed(1)} s` : 'Unavailable';
+  const sampleRate = report.sampleRate ? `${(report.sampleRate / 1000).toFixed(1)} kHz` : 'Unavailable';
+  const cutoff = report.cutoff ? `${(report.cutoff / 1000).toFixed(1)} kHz` : 'Unavailable';
+  const clipped = Number.isFinite(report.clippedRatio) ? `${(report.clippedRatio * 100).toFixed(3)}%` : 'Unavailable';
+  const confidence = Number.isFinite(report.confidence) ? `${report.confidence}% (heuristic)` : 'Unavailable';
+  const metrics = [
+    ['Format', report.format || 'Unknown'],
+    ['Estimated bitrate', bitrate],
+    ['Sample rate', sampleRate],
+    ['Duration', duration],
+    ['Spectral cutoff', cutoff],
+    ['Clipped samples', clipped],
+    ['Detector score', confidence],
+    ['Likely source', report.sourceGuess || 'Unknown'],
+  ];
+
+  for (const [label, value] of metrics) {
+    const item = document.createElement('div');
+    const term = document.createElement('dt');
+    const description = document.createElement('dd');
+    term.textContent = label;
+    description.textContent = value;
+    item.append(term, description);
+    qualityMetricsEl.append(item);
+  }
+
+  for (const reason of report.reasons || []) {
+    const item = document.createElement('li');
+    item.textContent = reason;
+    qualityReasonsEl.append(item);
+  }
+
+  qualityReportEl.classList.remove('hidden');
+}
+
+async function analyzeLoadedQuality() {
+  if (!loadedFile) {
+    setStatus('Choose an audio file first', true);
+    return;
+  }
+
+  analyzeQualityBtn.disabled = true;
+  setStatus('Checking audio quality…');
+  qualityReportEl.classList.add('hidden');
+  try {
+    let fileToAnalyze = loadedFile;
+    if (loadedLibraryPath) {
+      const response = await fetch(`/api/library/audio?path=${encodeURIComponent(loadedLibraryPath)}`);
+      if (!response.ok) {
+        const payload = await response.json();
+        throw new Error(payload.error || 'Could not load audio from the server.');
+      }
+      const audioBlob = await response.blob();
+      fileToAnalyze = new File([audioBlob], loadedFile.name, { type: audioBlob.type });
+    }
+
+    const audio = await getQualityAudioSamples(fileToAnalyze);
+    const query = new URLSearchParams({
+      sampleRate: String(audio.sampleRate),
+      originalSampleRate: String(audio.sampleRate),
+      duration: String(audio.duration),
+      channels: String(audio.channels),
+      fileName: loadedFile.name,
+      fileSize: String(loadedFile.size || 0),
+    });
+    if (loadedLibraryPath) query.set('path', loadedLibraryPath);
+
+    const response = await fetch(`/api/quality-analysis?${query}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: audio.samples.buffer,
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || 'Audio quality analysis failed.');
+
+    renderQualityReport(payload.report);
+    setStatus(`Audio quality result: ${payload.report.status}. See the report in Tags.`);
+  } catch (error) {
+    setStatus(error.message || 'Audio quality analysis failed.', true);
+  } finally {
+    analyzeQualityBtn.disabled = !loadedFile;
+  }
+}
+
 function renderLibraryFiles() {
   libraryFilesEl.replaceChildren();
   if (!libraryFiles.length) {
@@ -501,6 +599,8 @@ async function openLibraryDirectory(directory) {
     saveTagsTopBtn.disabled = true;
     saveBtn.textContent = 'Save and download audio';
     analyzeAudioBtn.disabled = true;
+    analyzeQualityBtn.disabled = true;
+    qualityReportEl.classList.add('hidden');
     renderLibraryFiles();
     setStatus(`Found ${libraryFiles.length} audio file${libraryFiles.length === 1 ? '' : 's'}. Choose a track.`);
   } catch (error) {
@@ -552,12 +652,13 @@ async function loadLibraryTrack(relativePath) {
   setStatus('Reading tags directly from the local file…');
   saveBtn.disabled = true;
   analyzeAudioBtn.disabled = true;
+  analyzeQualityBtn.disabled = true;
   try {
     const response = await fetch(`/api/library/tags?path=${encodeURIComponent(relativePath)}`);
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || 'Could not read file tags.');
 
-    loadedFile = { name: selectedTrack.name };
+    loadedFile = { name: selectedTrack.name, size: selectedTrack.size };
     loadedFileBase64 = '';
     sourceFileHandle = null;
     loadedFileBaseName = stripExistingTagSuffix(selectedTrack.name, payload.tags?.bpm);
@@ -569,6 +670,8 @@ async function loadLibraryTrack(relativePath) {
     saveTagsTopBtn.disabled = false;
     saveBtn.textContent = 'Save file on this computer';
     analyzeAudioBtn.disabled = false;
+    analyzeQualityBtn.disabled = false;
+    qualityReportEl.classList.add('hidden');
     renderLibraryFiles();
 
     if (!(payload.tags?.title || payload.tags?.artist || payload.tags?.album)) {
@@ -591,7 +694,7 @@ async function saveLibraryTrack(tags) {
   if (!response.ok) throw new Error(payload.error || 'Could not save local file.');
 
   loadedLibraryPath = payload.path;
-  loadedFile = { name: payload.name };
+  loadedFile = { name: payload.name, size: payload.size || 0 };
   loadedFileBaseName = stripExistingTagSuffix(payload.name, payload.tags?.bpm);
   fillForm(payload.tags || tags);
   fileNameEl.textContent = `File: ${payload.path}`;
@@ -723,6 +826,8 @@ async function loadMp3File(file, fileHandle = null) {
     saveBtn.disabled = true;
     saveTagsTopBtn.disabled = true;
     analyzeAudioBtn.disabled = true;
+    analyzeQualityBtn.disabled = true;
+    qualityReportEl.classList.add('hidden');
     setStatus('Choose a file to begin');
     fillForm({});
     return;
@@ -743,6 +848,8 @@ async function loadMp3File(file, fileHandle = null) {
   saveBtn.disabled = true;
   saveTagsTopBtn.disabled = true;
   analyzeAudioBtn.disabled = true;
+  analyzeQualityBtn.disabled = true;
+  qualityReportEl.classList.add('hidden');
 
   const buffer = await file.arrayBuffer();
   loadedFileBase64 = base64FromArrayBuffer(buffer);
@@ -770,6 +877,7 @@ async function loadMp3File(file, fileHandle = null) {
   saveBtn.disabled = false;
   saveTagsTopBtn.disabled = false;
   analyzeAudioBtn.disabled = false;
+  analyzeQualityBtn.disabled = false;
 
   const shouldTryLookup = !hasAutofilledFromFilename && !(tags.title || tags.artist || tags.album);
 
@@ -831,6 +939,7 @@ libraryPathInput?.addEventListener('keydown', (event) => {
 });
 
 analyzeAudioBtn?.addEventListener('click', analyzeLoadedAudio);
+analyzeQualityBtn?.addEventListener('click', analyzeLoadedQuality);
 
 bulkFillBtn?.addEventListener('click', async () => {
   if (window.showOpenFilePicker) {

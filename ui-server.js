@@ -3,7 +3,9 @@ import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import { execFile } from 'node:child_process';
+import { Worker } from 'node:worker_threads';
 import { promisify } from 'node:util';
+import { parseBuffer } from 'music-metadata';
 import MP3TagManager from './index.js';
 import { toCamelotKey } from './public/key-format.js';
 
@@ -66,6 +68,55 @@ function parseJsonBody(req, maxSizeBytes = 80 * 1024 * 1024) {
         settled = true;
         reject(new Error('Failed to read request body'));
       }
+    });
+  });
+}
+
+function readBinaryBody(req, maxSizeBytes = 32 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let totalBytes = 0;
+    let settled = false;
+
+    req.on('data', (chunk) => {
+      if (settled) return;
+      totalBytes += chunk.length;
+      if (totalBytes > maxSizeBytes) {
+        settled = true;
+        reject(new Error('Audio sample payload is too large for quality analysis.'));
+        return;
+      }
+      chunks.push(chunk);
+    });
+
+    req.on('end', () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks));
+    });
+
+    req.on('error', (error) => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    });
+  });
+}
+
+function runQualityWorker(samples, sampleRate, fileInfo) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('./quality-analysis-worker.js', import.meta.url), {
+      workerData: { samplesBuffer: samples.buffer, sampleRate, fileInfo },
+      transferList: [samples.buffer],
+    });
+
+    worker.once('message', (message) => {
+      if (message.error) reject(new Error(message.error));
+      else resolve(message.report);
+    });
+    worker.once('error', reject);
+    worker.once('exit', (code) => {
+      if (code !== 0) reject(new Error(`Quality analysis worker exited with code ${code}.`));
     });
   });
 }
@@ -841,6 +892,59 @@ const server = http.createServer(async (req, res) => {
       fs.createReadStream(filePath).pipe(res);
     } catch (error) {
       sendJson(res, 400, { error: error.message });
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && requestUrl.pathname === '/api/quality-analysis') {
+    try {
+      const sampleRate = Number(requestUrl.searchParams.get('sampleRate'));
+      if (!Number.isFinite(sampleRate) || sampleRate < 8000 || sampleRate > 192000) {
+        sendJson(res, 400, { error: 'Invalid audio sample rate.' });
+        return;
+      }
+
+      const pcmBuffer = await readBinaryBody(req);
+      if (pcmBuffer.length < 4096 * 4 || pcmBuffer.length % 4 !== 0) {
+        sendJson(res, 400, { error: 'Not enough valid PCM samples for quality analysis.' });
+        return;
+      }
+
+      const samples = new Float32Array(pcmBuffer.length / 4);
+      for (let index = 0; index < samples.length; index += 1) {
+        samples[index] = pcmBuffer.readFloatLE(index * 4);
+      }
+
+      const fileName = requestUrl.searchParams.get('fileName') || '';
+      const duration = Number(requestUrl.searchParams.get('duration')) || samples.length / sampleRate;
+      const fileSize = Number(requestUrl.searchParams.get('fileSize')) || 0;
+      const fileInfo = {
+        fileName,
+        fileSize,
+        duration,
+        channels: Number(requestUrl.searchParams.get('channels')) || 1,
+        originalSampleRate: Number(requestUrl.searchParams.get('originalSampleRate')) || sampleRate,
+      };
+
+      const libraryRelativePath = requestUrl.searchParams.get('path');
+      if (libraryRelativePath) {
+        const sourcePath = await resolveLibraryFile(libraryRelativePath);
+        const sourceBuffer = await fs.promises.readFile(sourcePath);
+        try {
+          const metadata = await parseBuffer(sourceBuffer);
+          fileInfo.mediaFormat = metadata.format || {};
+        } catch {
+          fileInfo.mediaFormat = {};
+        }
+        fileInfo.fileSize = sourceBuffer.length;
+        fileInfo.duration = fileInfo.mediaFormat.duration || duration;
+        fileInfo.fileName = path.basename(sourcePath);
+      }
+
+      const report = await runQualityWorker(samples, sampleRate, fileInfo);
+      sendJson(res, 200, { report });
+    } catch (error) {
+      sendJson(res, 400, { error: error.message || 'Audio quality analysis failed.' });
     }
     return;
   }

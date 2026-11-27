@@ -56,9 +56,20 @@
           <div class="tag-tools">
             <button id="lookupMetadataBtn" class="ghost" type="button">Search metadata</button>
             <button id="analyzeAudioBtn" class="ghost" type="button" disabled>Detect BPM &amp; key</button>
+            <button id="analyzeQualityBtn" class="ghost" type="button" disabled>Analyze quality</button>
             <button id="saveTagsTopBtn" class="ghost" type="button" disabled>Save file on this computer</button>
           </div>
         </div>
+        <section id="qualityReport" class="quality-report hidden" aria-live="polite">
+          <div class="quality-report-heading">
+            <h3>Audio quality check</h3>
+            <span id="qualityStatus" class="quality-badge">UNKNOWN</span>
+          </div>
+          <p id="qualitySummary" class="muted"></p>
+          <dl id="qualityMetrics" class="quality-metrics"></dl>
+          <ul id="qualityReasons" class="quality-reasons"></ul>
+          <p class="muted tiny">Heuristic screening only—not a listening test or proof of the original master. SUSPICIOUS/LOW QUALITY findings need human review.</p>
+        </section>
         <form id="tagForm" class="tag-grid" autocomplete="off">
           <label>title<input name="title" /></label>
           <label>artist<input name="artist" /></label>

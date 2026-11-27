@@ -317,3 +317,71 @@ export async function analyzeAudioFile(file) {
     await context.close();
   }
 }
+
+function makeQualitySample(audioBuffer) {
+  const sourceRate = audioBuffer.sampleRate;
+  const stride = Math.max(1, Math.floor(sourceRate / 48000));
+  const sampleRate = sourceRate / stride;
+  const duration = audioBuffer.duration;
+  const analysisDuration = Math.min(duration, 120);
+  const segmentCount = duration > analysisDuration ? 6 : 1;
+  const segmentDuration = analysisDuration / segmentCount;
+  const lastStart = Math.max(0, duration - segmentDuration);
+  const starts = segmentCount === 1
+    ? [0]
+    : Array.from({ length: segmentCount }, (_, index) => (lastStart * index) / (segmentCount - 1));
+  const channels = Array.from({ length: audioBuffer.numberOfChannels }, (_, index) => audioBuffer.getChannelData(index));
+  const gapSize = Math.round(sampleRate * 0.05);
+  const segmentSamples = Math.floor(segmentDuration * sampleRate);
+  const output = new Float32Array(segmentCount * segmentSamples + Math.max(0, segmentCount - 1) * gapSize);
+  let outputOffset = 0;
+
+  for (const startTime of starts) {
+    const sourceStart = Math.floor(startTime * sourceRate);
+    const sourceLength = Math.min(audioBuffer.length - sourceStart, segmentSamples * stride);
+    const channelData = channels.map(() => new Float32Array(segmentSamples));
+    const channelPower = new Float64Array(channels.length);
+
+    for (let outputIndex = 0; outputIndex < segmentSamples; outputIndex += 1) {
+      const sourceIndex = sourceStart + outputIndex * stride;
+      const end = Math.min(sourceStart + sourceLength, sourceIndex + stride);
+      if (sourceIndex >= end) break;
+
+      for (let channelIndex = 0; channelIndex < channels.length; channelIndex += 1) {
+        let sum = 0;
+        for (let index = sourceIndex; index < end; index += 1) sum += channels[channelIndex][index];
+        const sample = sum / (end - sourceIndex);
+        channelData[channelIndex][outputIndex] = sample;
+        channelPower[channelIndex] += sample * sample;
+      }
+    }
+
+    const mono = new Float32Array(segmentSamples);
+    let monoPower = 0;
+    for (let index = 0; index < segmentSamples; index += 1) {
+      let sum = 0;
+      for (const samples of channelData) sum += samples[index];
+      mono[index] = sum / channels.length;
+      monoPower += mono[index] * mono[index];
+    }
+    const strongestChannel = channelPower.indexOf(Math.max(...channelPower));
+    const useBestChannel = channelPower[strongestChannel] > 0 && monoPower < channelPower[strongestChannel] * 0.25;
+    output.set(useBestChannel ? channelData[strongestChannel] : mono, outputOffset);
+    outputOffset += segmentSamples + gapSize;
+  }
+
+  return { samples: output, sampleRate, duration, channels: audioBuffer.numberOfChannels };
+}
+
+export async function getQualityAudioSamples(file) {
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) throw new Error('This browser does not support audio decoding.');
+
+  const context = new AudioContextClass();
+  try {
+    const audioBuffer = await context.decodeAudioData(await file.arrayBuffer());
+    return makeQualitySample(audioBuffer);
+  } finally {
+    await context.close();
+  }
+}

@@ -11,6 +11,7 @@ A Node.js utility for reading and updating ID3 tags in MP3 files.
 - ✅ **Import tags from CSV files**
 - ✅ Detect BPM and musical key in the browser UI
 - ✅ Detect musical key with Essentia.js KeyExtractor (EDMA profile)
+- ✅ Screen audio for quality/transcode indicators (PASS, SUSPICIOUS, LOW QUALITY, UNKNOWN)
 - ✅ Save BPM and key to MP3/FLAC tags
 - ✅ Format and display tags
 - ✅ Support for ID3v2.3 and ID3v2.4
@@ -33,6 +34,10 @@ Run `npm run ui`, open the local address printed in the terminal, and select an 
 In the UI, choose **Choose folder…** to open the macOS folder picker, or enter a full path (for example, `/Users/you/Music`) and choose **Open folder**. Select a track from the folder list; reading, tag updates, and optional key/BPM filename renaming are performed directly by the local Node.js server. Audio is sent to the browser only when you request BPM/key analysis.
 
 Key detection uses Essentia.js KeyExtractor with the EDMA profile; BPM detection uses the local onset/autocorrelation implementation. Essentia.js is licensed under AGPL-3.0; review its license obligations before distributing the application.
+
+### Analyze Audio Quality
+
+Select a track and choose **Analyze quality** in the Tags header. The browser decodes the track and prepares up to 120 seconds from sections distributed across its duration; a Node.js worker runs `@audio/measure-lossy` against the PCM and `music-metadata` supplies container/bitrate details for files in the local library. The report screens for clipping, very low estimated/declared lossy bitrate, spectral cutoffs, upsampling, and codec artifacts. It returns PASS, SUSPICIOUS, LOW QUALITY, or UNKNOWN with evidence. These are heuristic screening labels—not an audibility test, calibrated probabilities, or proof that a file is an original master. Naturally band-limited recordings can resemble a lossy transcode.
 
 ### Read Tags from an MP3 File
 
