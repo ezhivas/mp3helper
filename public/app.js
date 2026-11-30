@@ -25,6 +25,7 @@ const qualityReasonsEl = document.getElementById('qualityReasons');
 const libraryPathInput = document.getElementById('libraryPath');
 const chooseLibraryBtn = document.getElementById('chooseLibraryBtn');
 const loadLibraryBtn = document.getElementById('loadLibraryBtn');
+const refreshLibraryBtn = document.getElementById('refreshLibraryBtn');
 const libraryRootEl = document.getElementById('libraryRoot');
 const libraryFilesEl = document.getElementById('libraryFiles');
 
@@ -273,6 +274,25 @@ function parseArtistAndTitleFromFilename(fileName) {
   }
 
   return { artist, title };
+}
+
+function fillMissingArtistTitleFromFilename(fileName, tags) {
+  const parsed = parseArtistAndTitleFromFilename(fileName);
+  if (!parsed) return false;
+
+  let filled = false;
+  if (!String(tags.artist ?? '').trim()) {
+    tags.artist = parsed.artist;
+    editedFields.add('artist');
+    filled = true;
+  }
+  if (!String(tags.title ?? '').trim()) {
+    tags.title = parsed.title;
+    editedFields.add('title');
+    filled = true;
+  }
+
+  return filled;
 }
 
 function fillForm(tags) {
@@ -575,6 +595,7 @@ function renderLibraryFiles() {
 async function openLibraryDirectory(directory) {
   loadLibraryBtn.disabled = true;
   chooseLibraryBtn.disabled = true;
+  refreshLibraryBtn.disabled = true;
   setStatus('Opening folder on the local server…');
   try {
     const response = await fetch('/api/library/open', {
@@ -601,6 +622,7 @@ async function openLibraryDirectory(directory) {
     analyzeAudioBtn.disabled = true;
     analyzeQualityBtn.disabled = true;
     qualityReportEl.classList.add('hidden');
+    refreshLibraryBtn.disabled = false;
     renderLibraryFiles();
     setStatus(`Found ${libraryFiles.length} audio file${libraryFiles.length === 1 ? '' : 's'}. Choose a track.`);
   } catch (error) {
@@ -608,6 +630,46 @@ async function openLibraryDirectory(directory) {
   } finally {
     loadLibraryBtn.disabled = false;
     chooseLibraryBtn.disabled = false;
+    refreshLibraryBtn.disabled = !libraryPathInput.value.trim();
+  }
+}
+
+async function refreshLibraryFiles() {
+  if (!libraryPathInput.value.trim()) {
+    setStatus('Open a folder before refreshing the file list.', true);
+    return;
+  }
+
+  refreshLibraryBtn.disabled = true;
+  setStatus('Refreshing the local folder list…');
+  try {
+    const response = await fetch('/api/library/files');
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || 'Could not refresh the folder list.');
+
+    libraryFiles = payload.files || [];
+    libraryPathInput.value = payload.directory || libraryPathInput.value;
+    libraryRootEl.textContent = `Opened: ${libraryPathInput.value}`;
+
+    if (loadedLibraryPath && !libraryFiles.some((file) => file.path === loadedLibraryPath)) {
+      loadedFile = null;
+      loadedFileBase64 = '';
+      loadedLibraryPath = '';
+      fillForm({});
+      fileNameEl.textContent = 'No file selected';
+      saveBtn.disabled = true;
+      saveTagsTopBtn.disabled = true;
+      analyzeAudioBtn.disabled = true;
+      analyzeQualityBtn.disabled = true;
+      qualityReportEl.classList.add('hidden');
+    }
+
+    renderLibraryFiles();
+    setStatus(`Folder list refreshed: ${libraryFiles.length} audio file${libraryFiles.length === 1 ? '' : 's'}.`);
+  } catch (error) {
+    setStatus(error.message, true);
+  } finally {
+    refreshLibraryBtn.disabled = false;
   }
 }
 
@@ -664,7 +726,9 @@ async function loadLibraryTrack(relativePath) {
     loadedFileBaseName = stripExistingTagSuffix(selectedTrack.name, payload.tags?.bpm);
     loadedLibraryPath = relativePath;
     editedFields.clear();
-    fillForm(payload.tags || {});
+    const tags = payload.tags || {};
+    const autofilledFromFilename = fillMissingArtistTitleFromFilename(selectedTrack.name, tags);
+    fillForm(tags);
     fileNameEl.textContent = `File: ${relativePath}`;
     saveBtn.disabled = false;
     saveTagsTopBtn.disabled = false;
@@ -674,8 +738,10 @@ async function loadLibraryTrack(relativePath) {
     qualityReportEl.classList.add('hidden');
     renderLibraryFiles();
 
-    if (!(payload.tags?.title || payload.tags?.artist || payload.tags?.album)) {
+    if (!(tags.title || tags.artist || tags.album)) {
       await lookupMetadataFromServer();
+    } else if (autofilledFromFilename) {
+      setStatus('Artist/title autofilled from filename. Review and save to apply.');
     } else {
       setStatus('Tags loaded from the local file. Saving will update it directly on disk.');
     }
@@ -855,22 +921,9 @@ async function loadMp3File(file, fileHandle = null) {
   loadedFileBase64 = base64FromArrayBuffer(buffer);
   const tags = await readTagsFromServer(loadedFileBase64);
   loadedFileBaseName = stripExistingTagSuffix(file.name, tags.bpm);
-  let hasAutofilledFromFilename = false;
-
-  const hasArtist = typeof tags.artist === 'string' && tags.artist.trim() !== '';
-  const hasTitle = typeof tags.title === 'string' && tags.title.trim() !== '';
-
-  if (!hasArtist && !hasTitle) {
-    const parsed = parseArtistAndTitleFromFilename(file.name);
-    if (parsed) {
-      tags.artist = parsed.artist;
-      tags.title = parsed.title;
-      // Mark autofilled values as edited so they are written on Save.
-      editedFields.add('artist');
-      editedFields.add('title');
-      hasAutofilledFromFilename = true;
-      setStatus('Artist/title autofilled from filename. Review and save to apply.');
-    }
+  const hasAutofilledFromFilename = fillMissingArtistTitleFromFilename(file.name, tags);
+  if (hasAutofilledFromFilename) {
+    setStatus('Artist/title autofilled from filename. Review and save to apply.');
   }
 
   fillForm(tags);
@@ -933,6 +986,7 @@ lookupMetadataBtn?.addEventListener('click', async () => {
 });
 
 loadLibraryBtn?.addEventListener('click', openLibraryFolder);
+refreshLibraryBtn?.addEventListener('click', refreshLibraryFiles);
 chooseLibraryBtn?.addEventListener('click', chooseLibraryFolder);
 libraryPathInput?.addEventListener('keydown', (event) => {
   if (event.key === 'Enter') openLibraryFolder();
